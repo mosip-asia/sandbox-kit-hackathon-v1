@@ -19,7 +19,7 @@
     "repository": "mosip-asia/sandbox-kit-hackathon-v1"
   },
   "access": {
-    "private_probe_ip": "10.0.1.4",
+    "private_probe_ip": "10.0.1.22",
     "personal_vpn_expiry_hours": 720
   },
   "network": {
