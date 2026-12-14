@@ -3,24 +3,28 @@
   "note": "Registered Kit environments, naming, DNS, TLS, options, shared base and non-secret AWS/GitHub scope.",
   "allow_sensitive_debug_logs": false,
   "dns": {
-    "dns_suffix": "sandbox-a.dpi.ait.ac.th",
-    "hosted_zone_id": "Z03086662O4DW1D1WMKY4"
+    "dns_suffix": "sbk-hackathon-v1.dpi.ait.ac.th",
+    "hosted_zone_id": "Z00429951ZSOTE8383CM"
   },
   "aws": {
-    "account_id": "472876920525",
+    "account_id": "711754616115",
     "region": "ap-south-1",
-    "state_bucket": "mosip-sandbox-kit-tfstate-472876920525-ap-south-1",
     "store_reader_roles": [
+      "DpiCenterAdminRole",
       "OrganizationAccountAccessRole"
     ],
-    "profile": "sandbox-a"
+    "profile": "sbk-hackathon-v1-tf"
   },
   "github": {
-    "repository": "mosip-asia/sandbox-kit"
+    "repository": "mosip-asia/sandbox-kit-hackathon-v1",
+    "authorized_actor_ids": [
+      38788059,
+      42979457
+    ]
   },
   "access": {
     "private_probe_ip": "10.0.1.4",
-    "personal_vpn_expiry_hours": 2160
+    "personal_vpn_expiry_hours": 720
   },
   "network": {
     "availability_zones": [
@@ -45,7 +49,7 @@
     }
   },
   "shared_base": {
-    "id": "sandboxkit",
+    "id": "sbk-hackathon-v1",
     "vms": {
       "wireguard": {
         "count": 1,
@@ -59,30 +63,11 @@
     }
   },
   "capacity": {
-    "vcpu_quota": 96,
+    "vcpu_quota": 16,
     "basis": "AWS Running On-Demand Standard instances vCPU quota for the account and region."
   },
   "environments": {
-    "sandboxkit": {
-      "profile": "rdi-reference",
-      "size": "full",
-      "tls": {
-        "mode": "provided"
-      },
-      "esignet": {
-        "captcha": false
-      },
-      "mosip_captcha": false,
-      "optional_groups": {
-        "esignet": false
-      },
-      "tags": {
-        "Purpose": "student-reference"
-      },
-      "dns_records": true,
-      "public_access": {"applications": []}
-    },
-    "hackathon-small": {
+    "kt-hackathon": {
       "profile": "hackathon",
       "size": "small",
       "tls": {
@@ -96,7 +81,7 @@
         "esignet": false
       },
       "tags": {
-        "Purpose": "hackathon-training"
+        "Purpose": "sandbox-kit-kt"
       },
       "dns_records": true,
       "public_access": {
