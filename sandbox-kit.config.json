@@ -16,11 +16,7 @@
     "profile": "sbk-hackathon-v1-tf"
   },
   "github": {
-    "repository": "mosip-asia/sandbox-kit-hackathon-v1",
-    "authorized_actor_ids": [
-      38788059,
-      42979457
-    ]
+    "repository": "mosip-asia/sandbox-kit-hackathon-v1"
   },
   "access": {
     "private_probe_ip": "10.0.1.4",
