@@ -259,7 +259,7 @@ class InconclusiveTests(unittest.TestCase):
         import shutil
         server = socket.socket()
         server.bind(('127.0.0.1', 0))
-        server.listen(1)
+        server.listen(5)                                                          # the probe connects twice and nothing accepts: macOS blocks the second at 1
         port = server.getsockname()[1]
         tools = tempfile.mkdtemp()
         for tool in ('sh', 'bash', 'ip', 'grep', 'awk', 'head', 'sed', 'getent', 'cat', 'printf'):
