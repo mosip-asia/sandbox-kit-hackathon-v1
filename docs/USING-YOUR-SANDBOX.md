@@ -71,6 +71,9 @@ The labels and connection settings appear in the run summary and logs; repositor
 | New key for a registered device | Run `replace` with the same name and device labels, then update that device |
 | Another device | Run `add` with a new device label. One public key can be registered only once |
 | Done with access | Run `revoke` |
+| The environment is paused | Change nothing. Your device stays registered and the tunnel still connects, with a recent handshake, but no site opens until `resume`. A browser may show a blank page from its cache. Your access expiry date does not move |
+| The environment is resumed | Use the same settings and hosts-file entries: the private addresses do not change. Sites can open before the `resume` run ends, but they are checked only when it succeeds. Register ID face login needs [`face-login`](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login) again |
+| The Admin page gives a `404` at sign-in while the VPN is connected | Your device reaches the public `iam` address, where operator sign-in is blocked. Add the `register` and `iam` hosts-file entries from your VPN summary (see [Public access selection](#public-access-selection)) |
 
 ## 3. Operator sign-ins
 

@@ -44,7 +44,9 @@ gh workflow run sandbox-kit-app-update.yml --repo "<owner>/<repository>" --ref m
 
 The workflow verifies the jar checksum, installs it in the running Keycloak pod, and configures the face flow in the `register-id` realm using the existing application redeem secret. Do not copy the secret into the command or a chat. Check that the run succeeds and its summary reports `face_login_ready`, then have a person test My ID sign-in with an enrolled ID and face. A `200` response for the face script alone is not an end-to-end sign-in test.
 
-The jar is copied into the pod and does not persist across a Keycloak restart or replacement. After one, run `face-login` again. If the workflow fails, a partial jar or flow change may already exist; inspect the run before retrying. See the [face-login runbook](FACE-LOGIN.md) for prerequisites, results and failure reasons.
+The jar is copied into the pod and does not persist across a Keycloak restart or replacement. Every `pause` and `resume` restarts Keycloak, so run `face-login` again after each `resume`, and after any other Keycloak restart. Until then the username page still opens, but the face step after it has no plug-in, so an open sign-in page does not show that face login works. If the workflow fails, a partial jar or flow change may already exist; inspect the run before retrying. See the [face-login runbook](FACE-LOGIN.md) for prerequisites, results and failure reasons.
+
+**Every `pause` and `resume` also loses Register ID's ID locks, audit log and staff list**, because it restarts Register ID's Redis, which keeps them only in memory. Any other restart of that Redis does the same; restarting only the application should not. An ID that was locked is unlocked afterwards, so note the locked IDs first and lock them again, and save any audit entries you need, including those marked permanent. Add the staff list entries again if you use that list. Enrolled people, their face data and the staff roles in Keycloak are stored elsewhere and are not part of this loss.
 
 ```mermaid
 flowchart LR
@@ -87,6 +89,12 @@ flowchart TD
     CLEANUP --> INSPECT["Inspect failed stage<br/>before deciding how to retry"]
 ```
 
+## Operating system updates
+
+Deploy switches off Ubuntu's automatic updates on every server. A sandbox deployed before this change keeps them on until it is deployed again. On 20 December 2026, on an RDI deployment, system packages were upgraded on running servers during the daily update window. On two of them RKE2 then kept failing and starting again, and Keycloak dropped out until they were rebooted.
+
+**Security updates are now your job.** There is no tested procedure yet for updating a running sandbox: an upgrade can replace packages that the Kit installs at fixed versions. The tested way to get newer packages is a new deploy from a Kit version that pins them.
+
 ## Update register-id on the retained environment
 
 Use **Sandbox Kit application update** with the environment ID and current chain ID:
@@ -94,5 +102,5 @@ Use **Sandbox Kit application update** with the environment ID and current chain
 - Run `check`, then `deploy`; leave `image_digest` blank for the pinned image.
 - For another image, supply an immutable digest from the pinned repository and review its route compatibility.
 - Use `rollback` for a previously installed image when available.
-- Application restarts can discard in-memory sessions and drafts. Repeat face-login setup after Keycloak restarts.
+- A restart of Register ID's Redis, including every `pause` and `resume`, discards sessions, drafts, ID locks, the audit log and the staff list. Repeat face-login setup after Keycloak restarts.
 - Refresh the public entry separately only when its route policy changes.

@@ -14,6 +14,7 @@ WORKFLOWS = {
     '.github/workflows/sandbox-kit-chain-cluster-verify.yml': ('verify', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-private-probe.yml': ('probe', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-cluster-plan.yml': ('plan', 'wg-quick up'),
+    '.github/workflows/sandbox-kit-health-report.yml': ('report', 'wg-quick up'),
 }
 
 

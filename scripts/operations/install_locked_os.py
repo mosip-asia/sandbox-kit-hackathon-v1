@@ -13,6 +13,7 @@ import shutil
 import subprocess
 
 from foundation_support import check_scope, identity
+import host_updates
 
 
 def sha(path):
@@ -86,6 +87,8 @@ def main():
         actual = subprocess.check_output(['dpkg-deb', '--show', '--showformat=${Package}\t${Version}\t${Architecture}', file], text=True)
         if actual != '\t'.join(package[key] for key in ['package', 'version', 'architecture']):
             raise ValueError('DEB control metadata differs from reviewed manifest')
+    # Before anything is installed: no automatic update may change or restart a host later (see host_updates.py).
+    host_updates.apply()
     # PostgreSQL must first be created on its independently mounted data volume.
     directory = Path('/etc/postgresql-common')
     directory.mkdir(exist_ok=True)

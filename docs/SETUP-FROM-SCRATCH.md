@@ -386,7 +386,7 @@ The file is removed only after GitHub accepts the secret; if setting the secret 
 | `KIT_TLS_MAIN_CERT`, `KIT_TLS_MAIN_KEY` | Optional supplied wildcard certificate and key (step 5). |
 | `ESIGNET_CAPTCHA_SITE_KEY`, `ESIGNET_CAPTCHA_SECRET_KEY` | For eSignet CAPTCHA or `optional_groups.esignet`. Retained `deploy` currently supports configurations with eSignet off. |
 | `MOSIP_CAPTCHA_SITE_KEY`, `MOSIP_CAPTCHA_SECRET_KEY` | Only with `mosip_captcha` on. |
-| `KIT_NODE_ALERT_WEBHOOK_URL` | Optional [node alerts](OBV-PLANE.md#node-alerts-to-slack-or-discord-optional) on `rdi-reference`. |
+| `KIT_NODE_ALERT_WEBHOOK_URL` | Optional [node alerts](OBV-PLANE.md#node-alerts-to-slack-or-discord-optional) on `rdi-reference`, and the [health report](OBV-PLANE.md#health-report-on-request) on both profiles. |
 
 ## 5. Certificates
 
@@ -445,8 +445,8 @@ After deployment, **Actions > Sandbox Kit personal VPN access** asks for the dep
 | --- | --- |
 | `status` | Reads the deployment: held or released, stages, the recorded workload check, locks, stored certificate expiry, and next operations. Safe at any time. |
 | `deploy` | Builds and verifies workloads, retains the environment, then publishes/probes selected public names. Failure or cancellation before retention triggers teardown. **Do not re-run a deploy**: run `destroy` if resources remain, then dispatch a new `deploy`. |
-| `pause` | Stops the hosts and keeps the disks. Disks, NAT and the gateway are still billed. |
-| `resume` | Starts the hosts and verifies the workloads. With `public_access`, it publishes the two names again and probes them. If you use Register ID face login, then run [`face-login`](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login) again: the restart removes its plug-in. |
+| `pause` | Removes the public entry first, if there is one, then stops the hosts and keeps the disks. VPN registrations and private addresses are kept, but no site opens. **Register ID loses its ID locks, audit log and staff list**; [save what you need first](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login). Disks, NAT and the gateway are still billed. |
+| `resume` | Starts the hosts and verifies the workloads. With `public_access`, it publishes the two names again and probes them, if they were published before the pause. Existing VPN settings keep working. If you use Register ID face login, then run [`face-login`](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login) again: the restart removes its plug-in. |
 | `verify` | Checks the workloads of a running deployment. |
 | `destroy` | **Permanently removes** the environment's resources and data. Type the selected profile again in `confirm`. Allowed at any time, also after the deploy authorization (72 hours) has expired. |
 
@@ -524,7 +524,7 @@ Public run logs can show account, resource and host identifiers. Review workflow
 - **What the checks prove.** Workload verification checks presence and readiness. With `public_access`, one probe checks from outside that the two public names answer, and another probes the reviewed private addresses over the VPN using explicit hostname overrides. These overrides do not verify a laptop's DNS setup. No check opens a browser or signs in to a site; sign in by hand over the VPN as described in [Using your sandbox](USING-YOUR-SANDBOX.md). None of this proves MOSIP portal sign-in or a complete registration.
 - **Pinned versions.** Source and chart versions are pinned in `upstream-lock.json`. Do not change a pin without a compatibility review.
 - **Register-id installation.** RDI installs the pinned app if absent. Hackathon does so when public access selects `register-id` and `iam`; otherwise run application update with `check`, then `deploy`, using the environment name and current chain ID.
-- **Register-id updates.** Use the application-update workflow on a retained, running environment while other operations are idle. A blank image digest selects the pinned image. Sessions and drafts use in-memory storage and may be lost on restart. See [Updating a running sandbox](UPDATING-RUNNING-SANDBOX.md) for updates, rollback and separate face-login setup.
+- **Register-id updates.** Use the application-update workflow on a retained, running environment while other operations are idle. A blank image digest selects the pinned image. App sessions, drafts, ID locks, the audit log and the staff list are kept in memory by Register ID's Redis, and are lost whenever it restarts, including every `pause` and `resume`. See [Updating a running sandbox](UPDATING-RUNNING-SANDBOX.md) for updates, rollback and separate face-login setup.
 - **Never commit** secrets, Terraform state, keys, kubeconfigs or VPN files.
 
 ## Local offline tests

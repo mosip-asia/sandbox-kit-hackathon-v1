@@ -193,8 +193,8 @@ The last command tests private :443 without editing the hosts file. It does not 
 | Operation | Networking effect |
 | --- | --- |
 | Deploy | Checks the shared document and starts the gateway before the chain needs private access. Publishes a selected public entry after workloads are verified and the deployment is retained. |
-| Pause | Removes a selected public entry and stops deployment hosts. The shared VPN gateway and peers remain, but the stopped sites are unavailable. |
-| Resume | Restarts and verifies hosts; republishes the entry according to retained publication intent. |
+| Pause | Removes a selected public entry and stops deployment hosts. The shared VPN gateway and peers remain, so personal tunnels still connect, but the stopped sites are unavailable. Public DNS for `register` and `iam` falls back to Main support's private address. |
+| Resume | Restarts and verifies hosts, which keep their private addresses, so personal VPN settings and hosts entries stay valid. Republishes the entry according to retained publication intent; its public IP addresses can change, so use the names. |
 | Destroy | Removes deployment/public-entry resources, attempts personal peer cleanup after release, and stops the gateway only when no environment or competing deploy needs it. Shared setup, gateway disk/EIP and NAT resources are retained. |
 
 Use [Using your sandbox](USING-YOUR-SANDBOX.md) for device setup, [Setup from scratch](SETUP-FROM-SCRATCH.md) for bootstrap/network ownership, [Updating a running sandbox](UPDATING-RUNNING-SANDBOX.md) for entry refresh, and [Teardown and destroy](TEARDOWN-AND-DESTROY.md) for removal scope. Relevant orchestration is in [the Orchestrator workflow](../.github/workflows/sandbox-kit-orchestrator.yml); gateway start/stop is in [the shared gateway workflow](../.github/workflows/sandbox-kit-shared-gateway.yml).

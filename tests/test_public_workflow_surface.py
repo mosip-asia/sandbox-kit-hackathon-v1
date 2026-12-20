@@ -15,6 +15,8 @@ class PublicWorkflowSurface(unittest.TestCase):
         self.assertEqual(dispatched, {
             'sandbox-kit-orchestrator.yml', 'sandbox-kit-personal-vpn.yml',
             'sandbox-kit-app-update.yml',
+            'sandbox-kit-health-report.yml',                 # read-only report to the team channel, on request only
+            'sandbox-kit-node-alerts-control.yml',           # turn node alerts on, or change their channel, on a running RDI deployment
             'sandbox-kit-shared-gateway-control.yml',        # start or stop the shared VPN gateway by hand: the way back when the stop after a destroy failed
         })
 

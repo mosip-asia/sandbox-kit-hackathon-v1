@@ -56,7 +56,7 @@ Face login: jar=installed provider=loaded flow=created config=created binding=se
 
 ## When to run it again
 
-- **After any Keycloak restart.** A restart removes the copied jar. Login then fails because the flow's Face step has no provider. Run `face-login` again: it copies the jar back and leaves the flow as it is.
+- **After any Keycloak restart, including every `pause` and `resume`.** A restart removes the copied jar. Login then fails because the flow's Face step has no provider. Run `face-login` again: it copies the jar back and leaves the flow as it is.
 - **After a deploy that changed `FACE_LOGIN_REDEEM_SECRET`.** Routine upgrades keep the secret. If a new one was ever generated, `face-login` updates the face step's settings.
 
 ## If it fails

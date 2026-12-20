@@ -7,9 +7,10 @@ The monitoring chart already evaluates the node rules; it only has no receiver. 
 creates that Secret once and then leaves it alone, so neither Terraform nor a later Helm upgrade undoes the change. The address is a credential: it goes to the
 cluster on standard input, and it is never printed, retained as evidence, or put in a plan or in Terraform state.
 
-It first posts a test message, so a wrong address fails before the cluster is touched. It refuses to replace receivers that someone else configured."""
+It first reads the cluster, so nothing is announced for an environment that cannot be reached, then posts a test message, so a wrong address fails before anything is changed. It refuses to replace receivers that someone else configured."""
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -44,6 +45,11 @@ def destination(value):
     return value
 
 
+def receiver(url):
+    """The receiver's name changes with the address. Alertmanager masks the address itself, so the name is what shows that a new one is in use."""
+    return RECEIVER + '-' + hashlib.sha256(url.encode()).hexdigest()[:12]
+
+
 def configuration(url, environment):
     """The chart's own default configuration plus one receiver, for the node alerts only. JSON is valid YAML."""
     quiet = {'equal': ['namespace', 'alertname']}
@@ -53,9 +59,9 @@ def configuration(url, environment):
                           dict(quiet, source_matchers=['severity = warning'], target_matchers=['severity = info']),
                           {'equal': ['namespace'], 'source_matchers': ['alertname = InfoInhibitor'], 'target_matchers': ['severity = info']}],
         'route': {'receiver': 'null', 'group_by': ['namespace'], 'group_wait': '30s', 'group_interval': '5m', 'repeat_interval': '12h',
-                  'routes': [{'receiver': RECEIVER, 'group_by': ['alertname', 'node'], 'matchers': ['alertname =~ "%s"' % '|'.join(ALERTS)]}]},
+                  'routes': [{'receiver': receiver(url), 'group_by': ['alertname', 'node'], 'matchers': ['alertname =~ "%s"' % '|'.join(ALERTS)]}]},
         'receivers': [{'name': 'null'},
-                      {'name': RECEIVER, 'slack_configs': [{
+                      {'name': receiver(url), 'slack_configs': [{
                           'api_url': url, 'send_resolved': True,
                           'title': '[{{ .Status | toUpper }}] %s: {{ .CommonLabels.alertname }}' % environment,
                           'text': '{{ range .Alerts }}{{ .Annotations.description }}\n{{ end }}'}]}],
@@ -77,14 +83,19 @@ def send_test(url, environment, *, opener=urllib.request.urlopen):
     raise Refused('webhook_refused_the_test_message')
 
 
-def install(cluster, url, environment):
-    """Put the receiver into Alertmanager's configuration Secret. `replace` carries the version that was read, so a change made meanwhile is refused."""
+def read_secret(cluster):
+    """Alertmanager's configuration Secret, refused when someone else's receivers are in it."""
     _, output, _ = cluster.admin('get', 'secret', SECRET, '-n', NAMESPACE, '-o', 'json')
     secret = json.loads(output)
-    metadata, data = secret['metadata'], secret.get('data') or {}
-    current = base64.b64decode(data.get('alertmanager.yaml', '')).decode()
-    if MARK not in (metadata.get('annotations') or {}) and re.search(r'_configs["\']?[ \t]*:', current):
+    current = base64.b64decode((secret.get('data') or {}).get('alertmanager.yaml', '')).decode()
+    if MARK not in (secret['metadata'].get('annotations') or {}) and re.search(r'_configs["\']?[ \t]*:', current):
         raise Refused('alertmanager_already_has_other_receivers')
+    return secret
+
+
+def install(cluster, secret, url, environment):
+    """Put the receiver into the Secret that was read. `replace` carries its version, so a change made meanwhile is refused."""
+    metadata, data = secret['metadata'], secret.get('data') or {}
     metadata.setdefault('annotations', {})[MARK] = environment
     metadata.pop('managedFields', None)
     data['alertmanager.yaml'] = base64.b64encode(json.dumps(configuration(url, environment), indent=1).encode()).decode()
@@ -92,13 +103,13 @@ def install(cluster, url, environment):
     cluster.admin('replace', '-f', '-', data=json.dumps(secret).encode())
 
 
-def wait_until_loaded(cluster, *, attempts=24, sleep=time.sleep):
+def wait_until_loaded(cluster, url, *, attempts=24, sleep=time.sleep):
     """Alertmanager itself reports the receiver. It shows the address as `<secret>`, and the answer is not printed either."""
     for attempt in range(attempts):
         code, output, _ = cluster.admin('get', '--raw', STATUS, check=False)
         if code == 0:
             try:
-                if RECEIVER in json.loads(output)['config']['original']:
+                if receiver(url) in json.loads(output)['config']['original']:
                     return
             except (ValueError, KeyError, TypeError):
                 pass
@@ -132,9 +143,10 @@ def main(argv=None):
         with open(kubeconfig, 'xb', opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:
             stream.write(chain_stage_output.read(args.environment, args.chain_id, 'hosts', 'deploy', len(chain['stages']['hosts']), 'hosts/main.kubeconfig', store=store))
         cluster = Cluster('', args.kubectl, kubeconfig, args.work)
+        secret = read_secret(cluster)
         send_test(url, args.environment)
-        install(cluster, url, args.environment)
-        wait_until_loaded(cluster)
+        install(cluster, secret, url, args.environment)
+        wait_until_loaded(cluster, url)
     except Exception as error:
         # Only a fixed label or an error type: the text of an error can hold the address or cluster details, and this log can be public.
         print('Node alerts failed: ' + (str(error) if isinstance(error, Refused) else type(error).__name__))

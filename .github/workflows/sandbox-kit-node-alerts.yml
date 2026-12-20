@@ -1,6 +1,6 @@
 name: Sandbox Kit node alerts
 
-# Called at the end of an rdi-reference deploy. Off unless the repository secret KIT_NODE_ALERT_WEBHOOK_URL is set (docs/OBV-PLANE.md).
+# Called at the end of an rdi-reference deploy, and by the hand-dispatched node alerts control. Off unless the repository secret KIT_NODE_ALERT_WEBHOOK_URL is set (docs/OBV-PLANE.md).
 'on':
   workflow_call:
     inputs:
@@ -83,6 +83,12 @@ jobs:
           curl -fsSL "$URL" -o "$RUNNER_TEMP/node-alerts/kubectl"
           echo "$SHA  $RUNNER_TEMP/node-alerts/kubectl" | sha256sum -c - > /dev/null
           chmod 700 "$RUNNER_TEMP/node-alerts/kubectl"
+      # Only when run by hand: a deploy has just verified its own hosts.
+      - name: Refuse a paused environment or another operation
+        if: ${{ !inputs.refuse_rerun }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/operations/app_run_precheck.py --environment "$ENVIRONMENT" --require-running
       - name: Connect the private cluster network
         env:
           KIT_WIREGUARD_CONFIG: ${{ secrets.KIT_WIREGUARD_CONFIG }}

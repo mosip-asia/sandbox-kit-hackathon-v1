@@ -43,6 +43,8 @@ Each repository and AWS account runs **one profile**. Configure a single environ
 | **Sandbox Kit orchestrator** | Deploy, check status, verify, pause, resume or destroy an environment. |
 | **Sandbox Kit personal VPN access** | Add, replace, revoke or list personal VPN peers. |
 | **Sandbox Kit application update** | Check, deploy, configure face login, view status or roll back register-id without rebuilding MOSIP. |
+| **Sandbox Kit node alerts control** | Turn on Slack or Discord node alerts on a running `rdi-reference` deployment, or change their channel. |
+| **Sandbox Kit health report** | Post a health report of the deployed sandbox to Slack or Discord. |
 | **Sandbox Kit shared VPN gateway control** | Start or stop the retained shared gateway when no deployment needs it. |
 
 Other workflow files provide internal stages and automated CI.
