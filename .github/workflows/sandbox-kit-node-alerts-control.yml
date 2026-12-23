@@ -1,0 +1,56 @@
+name: Sandbox Kit node alerts control
+run-name: Node alerts control | ${{ inputs.environment }}
+
+# Turn node alerts on, or point them at a new webhook, on an rdi-reference environment that is already deployed and running. Set or change the repository secret
+# KIT_NODE_ALERT_WEBHOOK_URL first (docs/OBV-PLANE.md). It calls the same reusable workflow as the last job of a deploy, so the same checks, environment guard and test message apply.
+'on':
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: ID of an rdi-reference environment in sandbox-kit.config.json.
+        required: true
+        type: string
+      chain_id:
+        description: Current chain ID from lifecycle status.
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+
+jobs:
+  # The dispatching person is checked here, before anything is called; the reusable workflow checks again. A missing secret fails here: in a deploy it only means "off", but someone who runs this wants alerts.
+  authorize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/verify-authorized-actor
+      - name: Require the webhook secret
+        env:
+          KIT_NODE_ALERT_WEBHOOK_URL: ${{ secrets.KIT_NODE_ALERT_WEBHOOK_URL }}
+        run: |
+          if [[ -z "$KIT_NODE_ALERT_WEBHOOK_URL" ]]; then
+            echo '::error title=No webhook is set::Set the repository secret KIT_NODE_ALERT_WEBHOOK_URL, then run this again.'
+            exit 1
+          fi
+      - name: Require an rdi-reference environment
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: python3 scripts/operations/export_kit_scope.py --environment "$ENVIRONMENT" --reference
+      - name: Refuse while a deployment or update is running
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/operations/app_run_precheck.py
+  alerts:
+    needs: [authorize]
+    uses: ./.github/workflows/sandbox-kit-node-alerts.yml
+    with:
+      environment: ${{ inputs.environment }}
+      chain_id: ${{ inputs.chain_id }}
+    secrets: inherit

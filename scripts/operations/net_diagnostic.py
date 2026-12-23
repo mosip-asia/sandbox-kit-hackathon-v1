@@ -115,7 +115,43 @@ def routing_items(domain):
         items.append(('routing-pod-tcp-%s-%d' % (service, port), 'control',
                       'GW=$(%s get service %s -n %s -o jsonpath=\'{.spec.clusterIP}\'); [ -n "$GW" ] || { echo "service address unavailable"; exit 0; }; ' % (KUBECTL, service, namespace) +
                       in_pod("timeout 5 bash -c '</dev/tcp/'\"$GW\"'/%d'; echo rc=$?" % port)))
-    return items
+    return items + NODE_ITEMS
+
+
+# The node itself, read after a failed verification: whether Kubernetes still hears from the kubelet, the RKE2 and kernel journal for the
+# last two days (a fault is often found a day after it starts), and which NFS mounts the node holds. `/proc/self/mounts` is read rather than
+# `df` or `findmnt`, which can block on a hung NFS mount. Read-only, bounded, retained privately; only statuses, fixed reasons and counts reach the public log.
+NODE_JOURNAL_SINCE = '-48h'
+NODE_ITEMS = [
+    ('node-conditions', 'control', KUBECTL + ' get nodes -o jsonpath=\'{range .items[*]}{.metadata.name}|{.status.conditions[?(@.type=="Ready")].status}|'
+                                             '{.status.conditions[?(@.type=="Ready")].reason}|{.status.conditions[?(@.type=="Ready")].lastTransitionTime}|'
+                                             '{.spec.taints[*].key}{"\\n"}{end}\''),
+    ('node-describe', 'control', KUBECTL + ' describe nodes | tail -n 150'),
+    ('node-units', 'control', 'systemctl is-active rke2-server rke2-agent containerd'),
+    ('node-rke2-journal', 'control', 'sudo journalctl -u rke2-server -u rke2-agent --since %s --no-pager -o short-iso | '
+                                     'grep -i -E "level=(error|fatal)|NotReady|PLEG|node status|context deadline|panic" | tail -n 150' % NODE_JOURNAL_SINCE),
+    ('node-kernel', 'control', 'sudo journalctl -k --since %s --no-pager -o short-iso | '
+                               'grep -i -E "hung_task|blocked for more than|nfs|oom|out of memory|i/o error" | tail -n 120' % NODE_JOURNAL_SINCE),
+    ('node-nfs-mounts', 'control', 'cat /proc/self/mounts | grep -E " nfs4? " | head -n 80'),
+    ('support-nfs-journal', 'support', 'sudo journalctl -k --since %s --no-pager -o short-iso | '
+                                       'grep -i -E "nfs|hung_task|blocked for more than|oom|out of memory|i/o error" | tail -n 80' % NODE_JOURNAL_SINCE),
+]
+KERNEL_HANG = re.compile(r'(?i)hung_task|blocked for more than')
+
+
+def node_summary(commands):
+    """For the public job log: each node's Ready status and fixed reason (no name, address or other cluster text), and how many kernel hang lines were read.
+
+    A node whose Ready status is `Unknown` has stopped reporting (the kubelet or the container runtime), which marks all its pods not ready."""
+    from reference_release import public_reason
+    nodes = []
+    for line in str(commands.get('node-conditions') or '').splitlines():
+        cells = line.split('|')
+        if len(cells) >= 4 and cells[1] in ('True', 'False', 'Unknown'):
+            nodes.append({'ready': cells[1], 'reason': public_reason(cells[2]), 'since': cells[3] if re.fullmatch(r'[0-9T:-]{19}Z', cells[3]) else '',
+                          'unreachable_taint': 'node.kubernetes.io/unreachable' in cells[4] if len(cells) > 4 else False})
+    kernel = [line for line in str(commands.get('node-kernel') or '').splitlines() if KERNEL_HANG.search(line)]
+    return {'nodes': nodes, 'kernel_hang_lines': len(kernel), 'collected': commands.get('node-conditions') is not None}
 
 
 WORKLOAD_NAME = re.compile(r'[a-z0-9](?:[a-z0-9.-]{0,60}[a-z0-9])?\Z')
@@ -710,7 +746,7 @@ def main(argv=None):
             chain_stage_output.retain(args.environment, args.chain_id, 'vpn-journey', 'net-diagnostics', 1, args.work,
                                       ['routing-tables.txt', 'routing-findings.json'], store=store, **extra)
             print(json.dumps({'checkpoint': 'routing', 'collected': len(result['binding']['collected']),
-                              'not_collected': len(result['binding']['not_collected'])}))
+                              'not_collected': len(result['binding']['not_collected']), 'node': node_summary(result['commands'])}))
             return
         (args.work / 'net-diagnostic.txt').write_text(render(result))
         (args.work / 'net-series.json').write_text(json.dumps(result.get('series', []), indent=1) + '\n')

@@ -9,7 +9,7 @@ Who this is for: **deployer** (set up and runs the sandbox), **operator** (suppo
 | # | What you need | Who needs it | Why you need it | How to obtain |
 |---|---|---|---|---|
 | 1 | **Your VPN access** (WireGuard client, personal peer configuration, and working hostname resolution) | Users of private sites | Private sites require VPN and working hostname resolution; published Register ID/IAM browser routes do not. Never share the runner's peer with users. | Register your device and add the returned settings to your client by hand, after **every new deployment**: see [VPN details](#2-vpn-details). Keep your private key on your device. |
-| 2 | **Sites and sign-ins** (full HTTPS address, purpose, audience and account for each site; see below) | Everyone | Find the right URL and sign-in for services enabled in your environment. | The deploy run's **Sites and sign-ins** summary lists each address, who it is for, and which pages loaded. MOSIP application accounts are provisioned separately. |
+| 2 | **Sites and sign-ins** (full HTTPS address, purpose, audience and account for each site; see below) | Everyone | Find the right URL and sign-in for services enabled in your environment. | See [Sites and sign-ins](#4-sites-and-sign-ins). MOSIP application accounts are provisioned separately. |
 | 3 | **Operator sign-ins** (Keycloak, Rancher, MinIO, Grafana) | Operator | Operators need separate accounts for the tools. Ordinary users do not. | Retrieve them to a file on your own computer: see [Operator sign-ins](#3-operator-sign-ins). |
 | 4 | **HTTPS certificate trust** (only if your device does not trust it) | Everyone, if needed | The certificate must be valid for the site and trusted by your device. | A publicly trusted certificate needs no action on the device. The workflow prepares it during deploy. A private CA or self-signed certificate that you uploaded may require installing its trust certificate. |
 
@@ -71,6 +71,9 @@ The labels and connection settings appear in the run summary and logs; repositor
 | New key for a registered device | Run `replace` with the same name and device labels, then update that device |
 | Another device | Run `add` with a new device label. One public key can be registered only once |
 | Done with access | Run `revoke` |
+| The environment is paused | Change nothing. Your device stays registered and the tunnel still connects, with a recent handshake, but no site opens until `resume`. A browser may show a blank page from its cache. Your access expiry date does not move |
+| The environment is resumed | Use the same settings and hosts-file entries: the private addresses do not change. Sites can open before the `resume` run ends, but they are checked only when it succeeds. Register ID face login needs [`face-login`](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login) again |
+| The Admin page gives a `404` at sign-in while the VPN is connected | Your device reaches the public `iam` address, where operator sign-in is blocked. Add the `register` and `iam` hosts-file entries from your VPN summary (see [Public access selection](#public-access-selection)) |
 
 ## 3. Operator sign-ins
 
@@ -97,13 +100,13 @@ Use the current chain ID from `status`. Each credential file contains the site a
 
 For operators updating a retained deployment, see [Updating a running sandbox](UPDATING-RUNNING-SANDBOX.md). It explains the separate face-login setup and public-entry refresh workflows.
 
-Addresses follow `https://<name>.<deployment-id>.<dns_suffix>`, plus any path. Find the deployment ID in `sandbox-kit.config.json` and the site addresses in the deploy run summary. "Intended in" means configured for that profile.
+Addresses follow `https://<name>.<deployment-id>.<dns_suffix>`, plus any path. Find the deployment ID and the DNS suffix in `sandbox-kit.config.json`. "Intended in" means configured for that profile.
 
 ### Public access selection
 
 VPN-only is the default. Omit `public_access` or use `"public_access": {"applications": []}`.
 
-- Public access supports Full RDI and Hackathon; only one configured environment may publish it.
+- Public access supports Full RDI and Hackathon. Both may select it; each run publishes only the environment it was started for.
 - Select `register-id` and `iam` together: `"public_access": {"applications": ["register-id", "iam"]}`. Unknown, duplicate or partial selections are refused before provisioning.
 - These names expose Register ID and IAM browser sign-in routes. The IAM admin console and other operator routes remain VPN-only.
 - `deploy` installs Register ID if absent and publishes the selected entry after retaining verified workloads. `pause`/`destroy` remove it; `resume` republishes it according to retained publication intent.
@@ -116,11 +119,10 @@ VPN-only is the default. Omit `public_access` or use `"public_access": {"applica
 - After Main support's address changes, register/replace the peer and update its routes and hosts entries.
 - Inside the VPC, exact-name private hosted zones resolve the same two names to Main support's private IP. See [Networking](NETWORKING.md#3-dns-depends-on-where-the-request-starts).
 
-**Moving public access**
+**Adding or removing public access**
 
-1. Destroy the old environment or confirm its public entry is gone **before** removing its `public_access` selection.
-2. Select both applications on the new environment and re-apply the required [bootstrap permissions](SETUP-FROM-SCRATCH.md#31-bootstrap-state-bucket-github-trust-and-roles).
-3. Deploy the new target. Missing grants are reported as `public_entry_permissions` during preflight.
+- **Add** it to an environment: select both applications on it and re-apply the required [bootstrap permissions](SETUP-FROM-SCRATCH.md#31-bootstrap-state-bucket-github-trust-and-roles) once. Missing grants are reported as `public_entry_permissions` during preflight. After that, switching between public environments needs only `destroy` and `deploy`.
+- **Remove** it: destroy the environment or confirm its public entry is gone **before** removing its `public_access` selection.
 
 Anyone able to publish an image to the allowed Register ID repository can supply code for its public routes. Review the selected image. Other environment names resolve to private support addresses and remain unreachable from the Internet.
 

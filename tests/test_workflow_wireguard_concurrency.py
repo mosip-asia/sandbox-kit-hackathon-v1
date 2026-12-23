@@ -5,6 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = {
     '.github/workflows/sandbox-kit-app-update.yml': ('application', 'wg-quick up'),
+    '.github/workflows/sandbox-kit-node-alerts.yml': ('configure', 'wg-quick up'),
     '.github/workflows/sandbox-kit-reference-stages.yml': ('reviewed-stage', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-hosts-apply.yml': ('bootstrap', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-cluster-review.yml': ('review', 'wg-quick up'),
@@ -13,6 +14,7 @@ WORKFLOWS = {
     '.github/workflows/sandbox-kit-chain-cluster-verify.yml': ('verify', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-private-probe.yml': ('probe', 'wg-quick up'),
     '.github/workflows/sandbox-kit-chain-cluster-plan.yml': ('plan', 'wg-quick up'),
+    '.github/workflows/sandbox-kit-health-report.yml': ('report', 'wg-quick up'),
 }
 
 

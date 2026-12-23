@@ -31,6 +31,24 @@ def locked_proxy_digest(path=UPSTREAM_LOCK):
     return digests.pop().split(':', 1)[1]
 
 
+# The reasons Kubernetes itself gives for a node's or a pod's Ready condition. The run log is public, so any other text from the cluster is shown as `Other`.
+READY_REASONS = frozenset({'KubeletReady', 'KubeletNotReady', 'NodeStatusUnknown', 'NodeStatusNeverUpdated', 'ContainersNotReady', 'ContainersNotInitialized',
+                           'ReadinessGatesNotReady', 'UnknownContainerStatuses', 'PodCompleted', 'PodFailed'})
+
+
+def public_reason(reason):
+    return '' if not reason else reason if reason in READY_REASONS else 'Other'
+
+
+def _condition_text(condition):
+    """`True`, `False(Reason)` or `Unknown(Reason)` from a Kubernetes condition; `none` when absent. Only a fixed status and a fixed reason."""
+    status = condition.get('status') if isinstance(condition, dict) else None
+    if status not in ('True', 'False', 'Unknown'):
+        return 'none'
+    reason = public_reason(str(condition.get('reason') or ''))
+    return status + ('(' + reason + ')' if reason and status != 'True' else '')
+
+
 class WorkloadPending(ValueError):
     """A valid workload is still converging; its latest object is retained."""
     def __init__(self, message, actual):
@@ -261,6 +279,18 @@ class ReleaseCollector:
         return {'status': 'different' if differences else 'match', 'difference_count': len(differences),
                 'differences': differences, **({'reviewed_mesh_injected_pods': injected_pods} if injected_pods else {})}
 
+    def _node_ready(self, cluster, name, cache):
+        """`<Ready status>(<reason>)` of the pod's node, `unscheduled` when it has none, `unreadable` when it cannot be read."""
+        if not isinstance(name, str) or not name:
+            return 'unscheduled'
+        if name not in cache:
+            try:
+                conditions = self.kubernetes.obj(cluster, ['get', 'node', name]).get('status', {}).get('conditions') or []
+                cache[name] = _condition_text(next((c for c in conditions if isinstance(c, dict) and c.get('type') == 'Ready'), {}))
+            except Exception:
+                cache[name] = 'unreadable'
+        return cache[name]
+
     def pod_summary(self, cluster, expected, actual):
         """Store bounded details and logs in the protected command ledger."""
         selector = actual.get('spec', {}).get('selector', {}).get('matchLabels', {})
@@ -269,7 +299,7 @@ class ReleaseCollector:
         label_selector = ','.join(key + '=' + value for key, value in sorted(selector.items()))
         try:
             pods = self.kubernetes.obj(cluster, ['get', 'pods', '-n', expected['namespace'], '-l', label_selector]).get('items', [])
-            summaries = []
+            summaries, nodes = [], {}
             for pod in pods[:3]:
                 name = pod.get('metadata', {}).get('name', '')
                 if not re.fullmatch('[a-z0-9][a-z0-9.-]{0,252}', name):
@@ -278,7 +308,12 @@ class ReleaseCollector:
                 containers = status.get('containerStatuses', []) + status.get('initContainerStatuses', [])
                 bad = [c for c in containers if c.get('ready') is not True and
                        re.fullmatch('[a-z0-9][a-z0-9.-]{0,252}', c.get('name', ''))]
-                summaries.append(name+':'+str(status.get('phase'))+':'+','.join(c['name'] for c in bad))
+                # The pod's own Ready condition and its node's: every container can still say ready while the pod is not, when its node stops
+                # reporting (the kubelet or the container runtime). No node name or address is printed: the run log is public.
+                pod_ready = next((c for c in status.get('conditions') or [] if isinstance(c, dict) and c.get('type') == 'Ready'), {})
+                summaries.append(name+':'+str(status.get('phase'))+':'+','.join(c['name'] for c in bad) +
+                                 ':ready='+_condition_text(pod_ready) +
+                                 ':node='+self._node_ready(cluster, pod.get('spec', {}).get('nodeName'), nodes))
                 try:
                     self.kubernetes.call(cluster, ['get', 'events', '-n', expected['namespace'], '--field-selector',
                         'involvedObject.kind=Pod,involvedObject.name='+name, '--sort-by=.lastTimestamp'])

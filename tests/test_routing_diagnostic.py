@@ -126,6 +126,29 @@ class Checkpoint(unittest.TestCase):
         self.assertFalse(binding['pod_dns_resolution_tested'])
         self.assertIn('[not collected]', nd.render(result))
 
+    def test_the_node_itself_is_read_without_commands_that_can_block_on_a_hung_nfs_mount(self):
+        items = {label: (role, command) for label, role, command in nd.commands('routing', HOSTS['control'], HOSTS['support'], NAME)}
+        for label in ('node-conditions', 'node-describe', 'node-units', 'node-rke2-journal', 'node-kernel', 'node-nfs-mounts', 'support-nfs-journal'):
+            self.assertIn(label, items)
+        self.assertIn('--since -48h', items['node-kernel'][1])
+        self.assertEqual(items['support-nfs-journal'][0], 'support')
+        for role, command in items.values():
+            self.assertNotRegex(command, r'\b(df|findmnt|stat|ls)\b')
+
+    def test_the_public_node_summary_carries_status_and_counts_but_no_name_or_address(self):
+        summary = nd.node_summary({
+            'node-conditions': 'rc=0\nkt-main-control-1|Unknown|NodeStatusUnknown|2026-12-17T06:58:12Z|node.kubernetes.io/unreachable\n'
+                               'kt-main-control-2|True|KubeletReady|2026-12-15T07:00:00Z|\nkt-main-control-3|False|TextFromTheCluster|2026-12-15T07:00:00Z|',
+            'node-kernel': 'rc=0\n2026-12-17T06:52:01Z k kernel: INFO: task kworker:1 blocked for more than 122 seconds.\n'
+                           '2026-12-17T06:52:01Z k kernel: hung_task: x\n2026-12-17T06:50:00Z k kernel: nfs: server 10.0.3.7 not responding'})
+        self.assertEqual(summary['nodes'][0], {'ready': 'Unknown', 'reason': 'NodeStatusUnknown', 'since': '2026-12-17T06:58:12Z', 'unreachable_taint': True})
+        self.assertFalse(summary['nodes'][1]['unreachable_taint'])
+        self.assertEqual(summary['nodes'][2]['reason'], 'Other')
+        self.assertEqual(summary['kernel_hang_lines'], 2)
+        self.assertNotIn('kt-main', json.dumps(summary))
+        self.assertNotIn('10.0.', json.dumps(summary))
+        self.assertFalse(nd.node_summary({})['collected'])
+
     def test_a_line_that_looks_sensitive_is_removed_before_it_can_be_retained(self):
         out = nd.scrub('12: server_name iam.example.org;\n13: ssl_certificate_key /etc/sandbox-kit/tls/privkey.pem; password=abc')
         self.assertNotIn('password=abc', out)

@@ -34,7 +34,7 @@ eSignet is optional and off by default.
 
 ### One profile per repository and AWS account
 
-Each repository and AWS account runs **one profile**. Configure a single environment in your fork, with one account, one domain and one set of generated secrets. To run another profile, such as `hackathon-small` next to `rdi-reference`, create a new repository (or fork) and set it up in its own AWS account or organization.
+Each repository and AWS account runs **one profile**. Configure a single environment in your copy, with one account, one domain and one set of generated secrets. To run another profile, such as `hackathon-small` next to `rdi-reference`, create another copy and set it up in its own AWS account or organization.
 
 ## Workflows you can run
 
@@ -43,6 +43,8 @@ Each repository and AWS account runs **one profile**. Configure a single environ
 | **Sandbox Kit orchestrator** | Deploy, check status, verify, pause, resume or destroy an environment. |
 | **Sandbox Kit personal VPN access** | Add, replace, revoke or list personal VPN peers. |
 | **Sandbox Kit application update** | Check, deploy, configure face login, view status or roll back register-id without rebuilding MOSIP. |
+| **Sandbox Kit node alerts control** | Turn on Slack or Discord node alerts on a running `rdi-reference` deployment, or change their channel. |
+| **Sandbox Kit health report** | Post a health report of the deployed sandbox to Slack or Discord. |
 | **Sandbox Kit shared VPN gateway control** | Start or stop the retained shared gateway when no deployment needs it. |
 
 Other workflow files provide internal stages and automated CI.
@@ -57,7 +59,7 @@ Run `sandbox-kit-orchestrator.yml` from GitHub Actions with a profile and an ope
 | `status` | Report the deployment and available next actions. |
 | `verify` | Recheck the workloads of a running deployment. |
 | `pause` | Stop the deployment EC2 hosts while retaining disks, data and credentials. |
-| `resume` | Start the hosts and recheck the workloads. |
+| `resume` | Start the hosts and recheck the workloads. If you use Register ID face login, then run [`face-login`](docs/UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login) again: the restart removes its plug-in. |
 | `destroy` | Review and remove the deployment, check the inventory and release ownership. |
 
 **While paused:** The shared WireGuard gateway stays running, so a valid VPN peer can connect, but sandbox sites and applications are unavailable until `resume`. On-Demand compute charges for the stopped deployment instances stop; retained disks, the shared gateway, NAT gateway and other retained AWS resources continue to incur charges.
@@ -110,6 +112,7 @@ A retained environment remains running until paused or destroyed. Protected gene
 - [Setup from scratch](docs/SETUP-FROM-SCRATCH.md): account, domain, bootstrap and first deploy.
 - [Using your sandbox](docs/USING-YOUR-SANDBOX.md): personal VPN, site addresses and sign-ins.
 - [Updating a running sandbox](docs/UPDATING-RUNNING-SANDBOX.md): Register ID, face login and public-entry changes.
+- [Face login](docs/FACE-LOGIN.md): set up face login after a deploy, and fix it when it fails.
 - [Code structure and maintenance](docs/CODE-STRUCTURE.md): repository map, pins, tests and CI.
 - [Dependency upgrades](docs/DEPENDENCY-UPGRADES.md): review pins, compatibility and validation.
 - [Networking](docs/NETWORKING.md): public/VPN diagrams, DNS, troubleshooting and modification points.
@@ -119,13 +122,14 @@ A retained environment remains running until paused or destroyed. Protected gene
 
 ## Before you start
 
-- Run your fork as a **private** repository. Anyone can read a public repository's run logs.
+- Make your own copy: on GitHub, choose **Use this template > Create a new repository** and select **Private**. Anyone can read a public repository's run logs, and a fork of a public repository cannot be made private.
+- A copy starts with one commit and no link to this repository, so it does not receive later updates by itself. Secrets and AWS access are not copied: each copy needs its own setup.
 - You need an AWS account, a Route 53 domain, enough EC2 vCPU quota and GitHub operator access. The setup guide lists each one.
 - Never commit secrets, Terraform state, keys, kubeconfigs or VPN files.
 
 ## Contributing
 
-Issues and pull requests are welcome. Releases are cut by the maintainers, so an accepted change may arrive as part of a later release commit. The kit ships the lifecycle workflows only; build your own acceptance or test campaigns in your fork.
+Issues and pull requests are welcome. Releases are cut by the maintainers, so an accepted change may arrive as part of a later release commit. The kit ships the lifecycle workflows only; build your own acceptance or test campaigns in your copy.
 
 ## Licence
 

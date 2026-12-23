@@ -185,6 +185,34 @@ These have no address of their own; they open through Rancher, so **sign in to R
 
 If `etcdMembersDown` or `etcdInsufficientMembers` fires, check Prometheus scrape targets and etcd/scheduler metrics before diagnosing a cluster failure.
 
+### Node alerts to Slack or Discord (optional)
+
+Off by default, `rdi-reference` only. To be told when a node stops responding:
+
+1. Create a webhook for the channel. The link to the channel itself is not enough.
+   - **Discord:** hover over the channel and open **Edit Channel** (the gear) > **Integrations** > **Webhooks** > **New Webhook**, then **Copy Webhook URL**. You need the Manage Webhooks permission.
+   - **Slack:** create an incoming webhook; its address starts with `https://hooks.slack.com/services/`.
+2. Save its address as a repository secret. Run this and paste the address when asked, so that it does not stay in your shell history: `gh secret set KIT_NODE_ALERT_WEBHOOK_URL -R <owner>/<repository>`.
+
+   > The address is a password: anyone who has it can post to the channel. Never put it in a file, an issue, a chat or a commit. If it leaks, delete the webhook and create a new one.
+3. Turn the alerts on, in either of two ways. Both post a test message to the channel:
+   - **Before a deploy:** run `deploy`. Its last job turns them on.
+   - **On a running deployment:** run **Sandbox Kit node alerts control** with the deployment name and its chain ID, which the orchestrator's `status` operation shows. Run it again after changing the secret.
+
+- **What is sent:** a node not ready or unreachable for 15 minutes, or repeatedly changing state, and a message when it recovers. Other alerts stay in Alertmanager.
+- **Covers** the MOSIP cluster only. Alertmanager runs inside it, so it cannot report the loss of its own node or of the whole cluster.
+- If the deploy's alert job fails, for example on a mistyped address, the deployment stays up without alerts. Correct the secret and run the control workflow.
+- To stop the messages, delete the webhook in Slack or Discord.
+
+### Health report, on request
+
+**Sandbox Kit health report** posts a short report to the channel of the same secret. It works for both profiles, needs no redeploy, and changes nothing in AWS or the cluster.
+
+- **Send one:** run the workflow by hand, or `gh workflow run sandbox-kit-health-report.yml -R <owner>/<repository>`. It has no inputs: it checks every environment in `sandbox-kit.config.json`, each with its own AWS role, and posts one message for each.
+- **Not during other work:** `pause`, `resume`, `verify` and `destroy` are refused while a report is running. Wait for it to finish, then start them again.
+- **What it shows:** profile, chain ID, root URL and its HTTP status (on Hackathon, which has no landing page, Register ID's URL), repository URL, servers running, each cluster node, and the pods that are not ready.
+- **The first line** says `HEALTHY`, `NEEDS ATTENTION` or `PAUSED`, or that nothing is deployed. Anything that could not be read counts as `NEEDS ATTENTION`.
+
 ## Debugging on hackathon-small
 
 The same questions, answered for each profile. Where a cell says "same", use the `rdi-reference` method.
@@ -205,6 +233,14 @@ The same questions, answered for each profile. Where a cell says "same", use the
 - EC2 system logs, status checks and monitoring for both hosts. Healthy EC2 status does not establish Kubernetes or application health.
 - Private HTTPS on the support host. An nginx `502` indicates a failure reaching its upstream; inspect workload/ingress health next. Personal peers cannot reach the control node, and environment hosts are not managed through SSM.
 - Protected diagnostics: verification output is under `mosip/verify-diagnostics/<attempt>/<run id>-<run attempt>/`; standalone routing diagnostics use `vpn-journey/net-diagnostics/1/<run id>-<run attempt>/`. Each run has a separate location. `OutputFailure` means diagnostic retention itself failed.
+
+**Every workload "Running" but none ready: the node stopped reporting.** Each pod in the `Workloads did not converge` line reads `name:phase:<containers not ready>:ready=<pod Ready>:node=<node Ready>`. When the not-ready list is empty and `node=Unknown(NodeStatusUnknown)`, the kubelet or the container runtime on that node stopped reporting, and Kubernetes marked every pod on it not ready. Sites return 502 at the same time. EC2 status checks stay green, so they do not show this. It has been seen after a `resume`, sometimes hours later.
+
+1. **Keep the evidence first.** An authorized AWS operator saves the control host's **Get system log** and **Get instance screenshot** (look for `hung task`, `blocked for more than`, `nfs` or `oom`) and the two protected folders above. The routing diagnostic of the failed run also prints a public `node` summary (each node's Ready status and reason, and a count of kernel hang lines) and retains the node conditions, the RKE2 and kernel journal of the last 48 hours, and the node's NFS mounts.
+2. **Restart the hosts:** run `pause`, then `resume`. Disks and credentials are kept, but **Register ID loses its ID locks, audit log and staff list**, so [save what you need first](UPDATING-RUNNING-SANDBOX.md#after-a-fresh-deploy-set-up-face-login). `resume` checks the workloads again and republishes the public entry. Then run `face-login` again.
+3. **If it comes back:** keep the same evidence again and share it before choosing `destroy` and a new `deploy`.
+
+The MOSIP volumes are NFS mounts with the `hard` option, so that writes are never silently lost. The trade-off is that if the NFS server on the support host stops answering, anything that touches a volume waits, the kubelet included. A kernel log with `hung task` and `nfs` lines points to this.
 
 The VPN-based steps above need a running shared gateway: it is stopped while no environment is deployed (see Teardown and Destroy), and the control workflow starts it again.
 

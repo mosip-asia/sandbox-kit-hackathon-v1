@@ -339,6 +339,16 @@ def operation_check(environment, operation, *, run_id, actions, event, config, s
         raise LifecycleRefused('not_running')
     if operation in ('verify', 'resume'):                                             # these end with the workload verification
         result.update(verification_inputs(state, read_json_for(found['chain_id'])))
+        # The routing diagnostic after a failed verification reads the hosts and capacity evidence by attempt. Without these two numbers a
+        # plain verify (no public entry) handed it empty inputs and it stopped at its first check, so no evidence was retained. Diagnostics
+        # only: evidence that is missing, damaged or unreadable leaves them empty and never stops the verification.
+        try:
+            capacity = deployment_store.resolve(state, read_json_for(found['chain_id']), collectors.capacity_review_retained, ('capacity',))
+            hosts = len(state['stages'].get('hosts', []))
+            if hosts:
+                result.update(capacity_attempt=capacity['attempts']['capacity'], hosts_attempt=hosts)
+        except Exception as error:
+            print('Routing diagnostic inputs are not available: ' + type(error).__name__, file=sys.stderr)
     stages = dict(OPERATION_STAGES[operation])
     if public_selected and (retry_public_entry or (operation == 'pause' and public_entry_attempted(state)) or
                             (operation == 'resume' and public_entry_intended(state))):

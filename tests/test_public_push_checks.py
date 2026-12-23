@@ -1,8 +1,8 @@
 """Contract tests for the push gate: revision selection, isolation, and skip rules."""
+import hashlib
 import importlib.util
 import io
 import os
-import secrets
 import shutil
 from pathlib import Path
 import subprocess
@@ -108,6 +108,25 @@ class PublicPushChecks(unittest.TestCase):
             self.assertEqual(real.read_text(), 'protected')
             self.assertEqual((root / 'sandbox-kit.config.json').read_text(), 'synthetic')
 
+    def test_a_local_run_without_a_named_checkout_never_replaces_the_configuration(self):
+        for group in ('all', 'unit', 'terraform'):
+            with self.subTest(group=group), patch.dict(os.environ), patch.object(checks, 'require_tools'), \
+                 patch.object(checks, 'prepare') as prepare, patch.object(checks, 'run') as execute:
+                os.environ.pop('GITHUB_ACTIONS', None)
+                with self.assertRaisesRegex(RuntimeError, 'throwaway clone with --root'):
+                    checks.main(['--group', group])
+                prepare.assert_not_called()
+                execute.assert_not_called()
+
+    def test_ci_and_the_secret_scan_still_use_the_current_directory(self):
+        for environment, group in (({'GITHUB_ACTIONS': 'true'}, 'unit'), ({}, 'secrets')):
+            with self.subTest(group=group), patch.dict(os.environ), patch.object(checks, 'require_tools') as tools, \
+                 patch.object(checks, 'prepare'), patch.object(checks, 'run'), patch('sys.stdout', new_callable=io.StringIO):
+                os.environ.pop('GITHUB_ACTIONS', None)
+                os.environ.update(environment)
+                self.assertEqual(checks.main(['--group', group]), 0)
+                self.assertEqual(tools.call_args.args[0], Path.cwd().resolve())
+
     def test_terraform_failure_blocks_checks(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(checks, 'terraform_directories', return_value=['module']), \
@@ -117,12 +136,13 @@ class PublicPushChecks(unittest.TestCase):
                     checks.terraform_tests(Path(folder))
 
     def test_unit_fixtures_ignore_host_git_hooks_without_changing_parent(self):
-        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GIT_CONFIG_GLOBAL': '/host/config'}), \
+        with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_STEP_SUMMARY': '/run/summary', 'GIT_CONFIG_GLOBAL': '/host/config'}), \
              patch.object(checks, 'require_tools'), patch.object(checks, 'prepare'), \
              patch.object(checks, 'run') as execute:
             checks.main(['--root', str(KIT), '--group', 'unit'])
             env = execute.call_args.kwargs['env']
             self.assertNotIn('GITHUB_ACTIONS', env)
+            self.assertNotIn('GITHUB_STEP_SUMMARY', env)
             self.assertEqual(env['GIT_CONFIG_GLOBAL'], os.devnull)
             self.assertEqual(env['GIT_CONFIG_NOSYSTEM'], '1')
             self.assertEqual(os.environ['GIT_CONFIG_GLOBAL'], '/host/config')
@@ -221,7 +241,9 @@ class GitHistoryIsolation(unittest.TestCase):
         if not binary:
             self.skipTest('pinned Gitleaks is required for history isolation integration test')
         self.git('checkout', '-qb', 'unrelated')
-        (self.root / 'credentials.txt').write_text('api_key = "' + secrets.token_urlsafe(36) + '"\n')
+        # A fixed value: Gitleaks skips about 1 in 65 random ones, which made this test fail by chance.
+        (self.root / 'credentials.txt').write_text(
+            'api_key = "' + hashlib.sha256(b'synthetic finding fixture').hexdigest() + '"\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'synthetic finding fixture')
         finding = self.git('rev-parse', 'HEAD')

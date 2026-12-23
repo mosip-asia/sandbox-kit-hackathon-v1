@@ -250,6 +250,22 @@ class PublicationRetry(Operate):
                 result, _ = self.check(self.deployed(environment), 'verify')
                 self.assertFalse(result['public_entry_enabled'])
                 self.assertEqual(result['authorization_id'], '')
+                # The routing diagnostic after a failed verify needs both attempts even without public entry (run 50217118664 of a fork
+                # stopped at its first input check because they were empty).
+                self.assertEqual((result['capacity_attempt'], result['hosts_attempt'], result['capacity_review_sha256']), (1, 1, ''))
+
+    def test_unreadable_capacity_evidence_never_stops_verify_or_resume(self):
+        for error in (ValueError('damaged'), AttributeError('not an object'), OSError('denied')):
+            for operation in ('verify', 'resume'):
+                with self.subTest(error=type(error).__name__, operation=operation):
+                    deployment = self.deployed()
+                    if operation == 'resume':
+                        self.host_operation(deployment, 'pause')
+                    with mock.patch.object(lifecycle.deployment_store, 'resolve', side_effect=error), \
+                            mock.patch.object(lifecycle, 'public_entry_selected', return_value=False):
+                        result, _ = self.check(deployment, operation)
+                    self.assertEqual((result['capacity_attempt'], result['hosts_attempt']), ('', ''))
+                    self.assertTrue(result['mosip_review_sha256'])
 
     def test_retry_refuses_other_operations_and_unselected_public_access(self):
         for environment in (RDI, HACKATHON):
