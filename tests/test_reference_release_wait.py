@@ -69,6 +69,43 @@ class WorkloadWait(unittest.TestCase):
         self.assertEqual(len(logs), 4)
         self.assertEqual(sum('--previous' in args for args in logs), 2)
 
+    def test_a_node_that_stopped_reporting_is_named_by_status_not_by_name(self):
+        """Fork run 50217118664: every container still said ready, so the not-ready list was empty and the cause was invisible."""
+        collector, _, _ = self.collector(False)
+        inner, node_reads = collector.kubernetes.obj, []
+        def obj(cluster, args):
+            if args[:2] == ['get', 'node']:
+                node_reads.append(args[2])
+                return {'status': {'conditions': [{'type': 'MemoryPressure', 'status': 'False'},
+                                                  {'type': 'Ready', 'status': 'Unknown', 'reason': 'NodeStatusUnknown'}]}}
+            if args[:2] == ['get', 'pods'] and len(args) != 4:
+                name = args[-1].split('=')[1]
+                return {'items': [{'metadata': {'name': name+'-pod'}, 'spec': {'nodeName': 'ip-10-0-1-4.internal'},
+                                   'status': {'phase': 'Running', 'containerStatuses': [{'name': 'app', 'ready': True}],
+                                              'conditions': [{'type': 'Ready', 'status': 'False', 'reason': 'Node-Not:Ready 10.0.1.4 secret'}]}}]}
+            return inner(cluster, args)
+        collector.kubernetes.obj = obj
+        clock = types.SimpleNamespace(monotonic=iter([0, 301]).__next__, sleep=lambda _: None)
+        with patch('reference_release.time', clock), self.assertRaises(ValueError) as error:
+            collector.verify()
+        text = str(error.exception)
+        self.assertIn('pods=first-pod:Running::ready=False(Other):node=Unknown(NodeStatusUnknown)', text)
+        self.assertNotIn('10-0-1-4', text)
+        self.assertNotIn('secret', text)
+        self.assertNotIn('10.0.1.4', text)
+        self.assertEqual(node_reads, ['ip-10-0-1-4.internal', 'ip-10-0-1-4.internal'])   # once per pod summary, not once per poll
+
+    def test_an_unscheduled_pod_and_an_unreadable_node_are_said_so(self):
+        import reference_release
+        collector, _, _ = self.collector(False)
+        def broken(cluster, args):
+            raise RuntimeError('forbidden')
+        collector.kubernetes = types.SimpleNamespace(obj=broken)
+        self.assertEqual(collector._node_ready('main', None, {}), 'unscheduled')
+        self.assertEqual(collector._node_ready('main', 'n', {}), 'unreadable')
+        self.assertEqual(reference_release._condition_text({'type': 'Ready', 'status': 'True', 'reason': 'KubeletReady'}), 'True')
+        self.assertEqual(reference_release._condition_text({}), 'none')
+
     def test_failure_writes_sanitized_counts_and_statuses(self):
         collector, _, _ = self.collector(False, ['Job/demo/stray'])
         with tempfile.TemporaryDirectory() as directory:

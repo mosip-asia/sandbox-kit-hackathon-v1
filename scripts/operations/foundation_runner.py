@@ -49,7 +49,7 @@ def sources():
     paths += [KIT / 'terraform/layers' / layer / name for layer in ['machines', 'platform']
               for name in ['main.tf', '.terraform.lock.hcl']]
     paths += [Path(__file__).with_name(name) for name in ['foundation_runner.py', 'foundation_support.py',
-              'foundation_rke2.py', 'foundation_probe.py', 'install_locked_os.py', 'pin_manifest_images.py',
+              'foundation_rke2.py', 'foundation_probe.py', 'install_locked_os.py', 'host_updates.py', 'pin_manifest_images.py',
               'aws_session.py', 'with_guard.py', 'wireguard.sh', 'action_run_record.py']]
     paths += [KIT / name for name in ['sandbox-kit.config.json', 'scripts/implementation/kit_environments.py',
                                      'terraform/os-package-lock.json', 'terraform/os-package-payloads.json',

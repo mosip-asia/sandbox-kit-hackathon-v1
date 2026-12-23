@@ -38,7 +38,7 @@ def sha(path):
 
 def source_hashes():
     names=['reference_transport.py','reference_execution.py','reference_acceptance.py','reference_inputs.py','reference_cluster.py','reference_host.py','public_access_routes.py','foundation_runner.py','foundation_support.py',
-           'foundation_rke2.py','install_locked_os.py','aws_session.py','with_guard.py',
+           'foundation_rke2.py','install_locked_os.py','host_updates.py','aws_session.py','with_guard.py',
            'reference_runtime.py','reference_collectors.py','reference_isolation.py','reference_initialization.py','reference_checkpoints.py','reference_checkpoint_store.py','reference_postgres.py','reference_bootstrap.py','reference_iam.py','rancher_http.py','rancher_integration.py']
     paths=[KIT/'scripts/operations'/name for name in names]
     paths += [p for p in (KIT/'terraform/upstream/infra-foundation').rglob('*') if p.is_file()]

@@ -1,0 +1,113 @@
+name: Sandbox Kit health report
+run-name: Health report
+
+# Posts a short, read-only health report of the deployed environment to the Slack or Discord channel of the node alerts (docs/OBV-PLANE.md).
+# Runs only when someone starts it, and needs the repository secret KIT_NODE_ALERT_WEBHOOK_URL. Pause, resume, verify and destroy are refused while it runs.
+'on':
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  # Without a webhook this job fails and nothing else runs.
+  selected:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      environments: ${{ steps.environments.outputs.names }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verify-authorized-actor
+      - name: Require the webhook secret
+        env:
+          KIT_NODE_ALERT_WEBHOOK_URL: ${{ secrets.KIT_NODE_ALERT_WEBHOOK_URL }}
+        run: |
+          if [[ -z "$KIT_NODE_ALERT_WEBHOOK_URL" ]]; then
+            echo '::error title=No webhook is set::Set the repository secret KIT_NODE_ALERT_WEBHOOK_URL, then run this again.'
+            exit 1
+          fi
+      - name: List the registered environments
+        id: environments
+        run: |
+          set -euo pipefail
+          NAMES=$(python3 -c "import json, sys; sys.path.insert(0, 'scripts/implementation'); import kit_environments as ke; print(json.dumps(list(ke.load()['environments'])))")
+          echo "names=$NAMES" >> "$GITHUB_OUTPUT"
+
+  # One job per registered environment, each with that environment's own role: no role may read another environment's store.
+  report:
+    needs: selected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.selected.outputs.environments) }}
+    env:
+      REPORT_ENVIRONMENT: ${{ matrix.environment }}
+    concurrency:
+      group: sandbox-kit-wireguard-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verify-authorized-actor
+      - name: Read the registered AWS scope
+        shell: bash
+        run: python3 scripts/operations/export_kit_scope.py --environment "$REPORT_ENVIRONMENT" --prefix ''
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd
+        with:
+          role-to-assume: ${{ env.ROLE }}
+          aws-region: ${{ env.REGION }}
+          role-duration-seconds: 3600
+      - name: Read the environment's deployment
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -m pip install --quiet 'boto3==1.35.99'
+          POWER=$(python3 scripts/diagnostics/health_report.py find --environment "$REPORT_ENVIRONMENT" --work "$RUNNER_TEMP/health/work")
+          [[ "$POWER" =~ ^(running|stopped|mixed|changing|none)$ ]]
+          echo "power=$POWER" >> "$GITHUB_OUTPUT"
+      # Only a running environment has a cluster to read. A failure here still ends in a report, which then says what could not be read.
+      - name: Connect the private cluster network
+        if: ${{ steps.find.outputs.power == 'running' }}
+        continue-on-error: true
+        env:
+          KIT_WIREGUARD_CONFIG: ${{ secrets.KIT_WIREGUARD_CONFIG }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update -qq > /dev/null 2>&1
+          sudo apt-get install -y wireguard-tools > /dev/null 2>&1
+          read -r URL SHA < <(python3 -c "import json; k = json.load(open('terraform/upstream/kubectl-tool.json')); print(k['url'], k['sha256'])")
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/health/kubectl"
+          echo "$SHA  $RUNNER_TEMP/health/kubectl" | sha256sum -c - > /dev/null
+          chmod 700 "$RUNNER_TEMP/health/kubectl"
+          printf '%s\n' "$KIT_WIREGUARD_CONFIG" > "$RUNNER_TEMP/kit-reference.conf"
+          sudo wg-quick up "$RUNNER_TEMP/kit-reference.conf" > "$RUNNER_TEMP/health/network.log" 2>&1
+      - name: Send the report
+        if: ${{ !cancelled() }}
+        env:
+          KIT_NODE_ALERT_WEBHOOK_URL: ${{ secrets.KIT_NODE_ALERT_WEBHOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 scripts/diagnostics/health_report.py send --environment "$REPORT_ENVIRONMENT" --work "$RUNNER_TEMP/health/work" --kubectl "$RUNNER_TEMP/health/kubectl"
+      - name: Disconnect and remove temporary secrets
+        if: always()
+        shell: bash
+        run: |
+          if sudo test -f "$RUNNER_TEMP/kit-reference.conf"; then sudo wg-quick down "$RUNNER_TEMP/kit-reference.conf" > /dev/null 2>&1 || true; fi
+          rm -rf "$RUNNER_TEMP/kit-reference.conf" "$RUNNER_TEMP/health"
